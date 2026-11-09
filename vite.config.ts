@@ -30,6 +30,9 @@ const base = process.env.BASE_PATH ?? '/'
 // https://vite.dev/config/
 export default defineConfig({
   base,
+  define: {
+    '__APP_VERSION__': JSON.stringify(process.env.npm_package_version),
+  },
   server: { https: devHttps() },
   // 本番ビルドの配信（npm run preview）も同じ証明書で HTTPS にする。
   // 開発ツールを含まない状態でスマホから使うための経路
