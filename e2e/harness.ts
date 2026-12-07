@@ -77,40 +77,62 @@ export function makeTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'onealarm-e2e-'))
 }
 
+/** 127.0.0.1 用の自己署名証明書を作る。ブラウザ側は証明書の誤りを無視する設定で受け入れる */
+function makeSelfSignedCert(dir: string): { cert: string; key: string } {
+  const cert = path.join(dir, 'cert.pem')
+  const key = path.join(dir, 'key.pem')
+  const result = spawnSync(
+    'openssl',
+    [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+      '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
+      '-keyout', key, '-out', cert,
+    ],
+    { encoding: 'utf8' },
+  )
+  if (result.status !== 0) throw new Error(`証明書を作れない: ${result.stderr}`)
+  return { cert, key }
+}
+
 /**
- * PC 上の mosquitto。アプリは本番と同じく WebSocket で、疑似ファームウェアは実機と同じく
- * TCP でつなぐ。止めて同じポートで起動し直せるので、ブローカーの再起動を再現できる
+ * PC 上の mosquitto。疑似ファームウェアは実機と同じく TCP でつなぐ。
+ * アプリは WebSocket でつなぐ。画面のテスト（層4）では、アプリが本番と同じく wss:// しか
+ * 受け付けないため、tls を指定して TLS 付きの WebSocket を開く。
+ * 止めて同じポートで起動し直せるので、ブローカーの再起動を再現できる
  */
 export class Broker {
   readonly tcpPort: number
   readonly wsPort: number
+  readonly tls: boolean
   private proc: ChildProcessWithoutNullStreams | null = null
   private readonly conf: string
   private readonly log: string
 
-  private constructor(tcpPort: number, wsPort: number, dir: string) {
+  private constructor(tcpPort: number, wsPort: number, dir: string, tls: boolean) {
     this.tcpPort = tcpPort
     this.wsPort = wsPort
+    this.tls = tls
     this.conf = path.join(dir, 'mosquitto.conf')
     this.log = path.join(dir, 'mosquitto.log')
-    fs.writeFileSync(
-      this.conf,
-      [
-        `listener ${tcpPort} 127.0.0.1`,
-        'allow_anonymous true',
-        `listener ${wsPort} 127.0.0.1`,
-        'protocol websockets',
-        '',
-      ].join('\n'),
-    )
+    const lines = [
+      `listener ${tcpPort} 127.0.0.1`,
+      'allow_anonymous true',
+      `listener ${wsPort} 127.0.0.1`,
+      'protocol websockets',
+    ]
+    if (tls) {
+      const { cert, key } = makeSelfSignedCert(dir)
+      lines.push(`certfile ${cert}`, `keyfile ${key}`)
+    }
+    fs.writeFileSync(this.conf, [...lines, ''].join('\n'))
   }
 
-  static async create(dir: string): Promise<Broker> {
-    return new Broker(await freePort(), await freePort(), dir)
+  static async create(dir: string, options: { tls?: boolean } = {}): Promise<Broker> {
+    return new Broker(await freePort(), await freePort(), dir, options.tls ?? false)
   }
 
   get wsUrl(): string {
-    return `ws://127.0.0.1:${this.wsPort}`
+    return `${this.tls ? 'wss' : 'ws'}://127.0.0.1:${this.wsPort}`
   }
 
   async start(): Promise<void> {
@@ -164,6 +186,14 @@ export class EdgeHost {
     this.broker = broker
     this.deviceId = deviceId
     this.statePath = statePath
+  }
+
+  /**
+   * 起動前に、機器に保存済みのアラームを置く。形は alarm_core.cpp の serializeState と同じで、
+   * 各アラームの項目は MQTT の一覧の電文と同じ
+   */
+  seedAlarms(alarms: readonly object[]): void {
+    fs.writeFileSync(this.statePath, JSON.stringify({ alarms, ringing: [] }))
   }
 
   /** 起動し、ブローカーにつながるのを待つ。時刻はまだ同期していない */

@@ -57,7 +57,8 @@ jobs:
 
   # e2e/ のシナリオで、アプリの EdgeClient と mqtt-transport を onealarm-fw の
   # 疑似ファームウェア（host/、実機と同じ alarm_core.cpp）に mosquitto 経由でつなぐ。testing.md の層3。
-  # 通信層だけを変えて実機と噛み合わなくなる変更を、このリポジトリの時点で止める
+  # 続けて e2e/ui/ で、本番ビルドの画面を Playwright で操作して同じ疑似ファームウェアまで通す（層4）。
+  # 通信層や停止画面だけを変えて実機と噛み合わなくなる変更を、このリポジトリの時点で止める
   e2e-firmware:
     runs-on: ubuntu-latest
     steps:
@@ -89,6 +90,21 @@ jobs:
       - run: npm run test:e2e
         env:
           EDGE_HOST_BIN: ${{ github.workspace }}/onealarm-fw/host/build/edge_host
+
+      # 層4。ブラウザは Chromium だけ入れる（スマートフォンの画面幅で動かす）
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+        env:
+          EDGE_HOST_BIN: ${{ github.workspace }}/onealarm-fw/host/build/edge_host
+      # 画面のテストが落ちたとき、操作の記録（trace）を含む報告を持ち帰れるようにする
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
       # 失敗したとき、カーネルが記録した AppArmor の拒否を表示する
       - if: failure()
         run: sudo dmesg | grep -iE 'apparmor|mosquitto' | tail -20 || true

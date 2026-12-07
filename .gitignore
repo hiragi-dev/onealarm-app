@@ -31,3 +31,7 @@ certificates
 DECISION.md
 TODO.md
 CLAUDE.md
+
+# Playwright（npm run test:ui）の結果と報告
+test-results
+playwright-report
