@@ -23,5 +23,5 @@
 
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vitest.config.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "vitest.e2e.config.ts"]
 }

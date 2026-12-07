@@ -54,3 +54,30 @@ jobs:
       - run: cmake -S onealarm-fw/test -B onealarm-fw/test/build
       - run: cmake --build onealarm-fw/test/build -j --target contract_test
       - run: ./onealarm-fw/test/build/contract_test contract/edge-contract.json
+
+  # e2e/ のシナリオで、アプリの EdgeClient と mqtt-transport を onealarm-fw の
+  # 疑似ファームウェア（host/、実機と同じ alarm_core.cpp）に mosquitto 経由でつなぐ。testing.md の層3。
+  # 通信層だけを変えて実機と噛み合わなくなる変更を、このリポジトリの時点で止める
+  e2e-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: hiragi-dev/onealarm-fw
+          path: onealarm-fw
+
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto libmosquitto-dev
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+
+      - run: cmake -S onealarm-fw/host -B onealarm-fw/host/build
+      - run: cmake --build onealarm-fw/host/build -j
+      - run: npm run test:e2e
+        env:
+          EDGE_HOST_BIN: ${{ github.workspace }}/onealarm-fw/host/build/edge_host
