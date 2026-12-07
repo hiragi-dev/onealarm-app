@@ -14,6 +14,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useApp } from '@/contexts/app-context'
 import { useAppReadiness } from '@/hooks/use-app-readiness'
+import { useCloseOnRinging } from '@/hooks/use-close-on-ringing'
 import { useRunEffect } from '@/lib/effect-react'
 import { formatAlarmTime, formatDaysOfWeek, type Alarm } from '@/lib/alarm'
 import { blockReasonLabel, type BlockReason, type BrokerConnection } from '@/lib/app-state'
@@ -259,6 +260,11 @@ export function AlarmControl() {
 
   const [addOpen, setAddOpen] = React.useState(false)
   const [editingAlarm, setEditingAlarm] = React.useState<Alarm | null>(null)
+  // 開いたまま鳴り出すと、追加や編集の画面が停止画面を隠してしまう
+  useCloseOnRinging(() => {
+    setAddOpen(false)
+    setEditingAlarm(null)
+  })
 
   // 有効/無効トグルの応答待ち。トグルはダイアログを介さないため、
   // 対象行のスイッチをスピナーに置き換えて応答待ちを行単位で伝える

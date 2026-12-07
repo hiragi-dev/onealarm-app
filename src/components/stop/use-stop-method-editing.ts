@@ -3,6 +3,7 @@ import { Effect, Option } from 'effect'
 import { match } from 'ts-pattern'
 
 import { useApp } from '@/contexts/app-context'
+import { useCloseOnRinging } from '@/hooks/use-close-on-ringing'
 import { useNotify } from '@/contexts/notification-context'
 import { useRunEffect } from '@/lib/effect-react'
 import type { GeoPoint } from '@/lib/geo'
@@ -47,6 +48,11 @@ export function useStopMethodEditing() {
   // 地図で内容を確認しているだけの停止方法（閲覧専用）
   const [viewingId, setViewingId] = React.useState<string | null>(null)
   const [editor, setEditor] = React.useState<StopMethodEditorState | null>(null)
+  // 開いたまま鳴り出すと、地図のダイアログが停止画面を隠してしまう
+  useCloseOnRinging(() => {
+    setEditor(null)
+    setViewingId(null)
+  })
 
   const rows = deriveStopMethodRows({ stopMethods, alarms })
   const viewing = stopMethods.find((m) => m.id === viewingId)

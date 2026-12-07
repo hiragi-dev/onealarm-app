@@ -264,7 +264,10 @@ test.describe('層4: 画面から疑似ファームウェアまで', () => {
     await stopWalking(page)
   })
 
-  test('編集画面を開いたまま鳴り出しても、変更も削除もできない', async ({ page, setup }) => {
+  test('編集画面を開いたまま鳴り出すと、編集画面が閉じて停止画面になる', async ({
+    page,
+    setup,
+  }) => {
     const { host, ring } = await setup()
     // 鳴る前に、アラームの編集画面を開いておく
     await page.getByRole('button', { name: /^7:00 月/ }).click()
@@ -272,21 +275,33 @@ test.describe('層4: 画面から疑似ファームウェアまで', () => {
     await expect(editor.getByRole('button', { name: '保存' })).toBeEnabled()
 
     const mark = host.mark()
-    await ring({ allowSensor: false })
-    await expect(editor.getByText('鳴動中のため変更・削除できません')).toBeVisible()
-    await expect(editor.getByRole('button', { name: '保存' })).toBeDisabled()
-    await expect(editor.getByRole('button', { name: '削除' })).toBeDisabled()
-    // 押せない状態でも、押そうとした操作が機器へ届かないことまで見る
-    await editor.getByRole('button', { name: '保存' }).dispatchEvent('click')
-    await editor.getByRole('button', { name: '削除' }).dispatchEvent('click')
-    await page.waitForTimeout(1_000)
+    // 停止画面のボタンが押せることまで見る。編集画面が上に残っていると押せない
+    // （Playwright のクリックは、押す位置で一番上にある要素が対象かを確かめる）
+    await ring()
+    await expect(editor).toBeHidden()
+    await expect(page.getByText('静止中')).toBeVisible()
+
+    // 編集画面から変更も削除も送られていない。鳴動は続いている
+    // （known-issues.md の 4。機器は edit と delete で鳴動を止めてしまう）
     expect(host.hasLogSince(mark, '[cmd] edited')).toBe(false)
     expect(host.hasLogSince(mark, '[cmd] deleted')).toBe(false)
-
-    // 鳴動は続いている（known-issues.md の 4。機器は edit と delete で鳴動を止めてしまう）
-    const afterTry = host.mark()
+    const afterRing = host.mark()
     await host.advance(3)
-    expect(host.beepsSince(afterTry)).toBe(3)
-    await page.screenshot({ path: test.info().outputPath('ringing-over-editor.png') })
+    expect(host.beepsSince(afterRing)).toBe(3)
+  })
+
+  test('停止地点の地図を開いたまま鳴り出すと、地図が閉じて停止画面になる', async ({
+    page,
+    setup,
+  }) => {
+    const { ring } = await setup()
+    await page.getByRole('link', { name: '停止' }).click()
+    await page.getByRole('button', { name: `${GOAL_POINT.label} を地図で確認` }).click()
+    const map = page.getByRole('dialog', { name: GOAL_POINT.label })
+    await expect(map).toBeVisible()
+
+    await ring()
+    await expect(map).toBeHidden()
+    await expect(page.getByText('静止中')).toBeVisible()
   })
 })
