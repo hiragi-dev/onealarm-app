@@ -69,12 +69,14 @@ jobs:
           path: onealarm-fw
 
       - run: sudo apt-get update && sudo apt-get install -y mosquitto libmosquitto-dev
-      # Ubuntu の mosquitto は AppArmor で読めるファイルが決められていて、テストが一時フォルダに
-      # 作る設定ファイルを読めない。CI の使い捨ての環境なので、mosquitto の制限だけを外す
+      # Ubuntu の mosquitto は、テストが一時フォルダに作る設定ファイルを読めない。
+      # AppArmor のプロファイルはファイルの場所に結びつくため、本体を別の場所に写して使う。
+      # 原因を確かめられるよう、AppArmor の状態も表示する
       - run: |
-          if [ -f /etc/apparmor.d/usr.sbin.mosquitto ]; then
-            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mosquitto
-          fi
+          ls -l /etc/apparmor.d | grep -i mosq || true
+          sudo aa-status 2>/dev/null | grep -i mosq || true
+          cp "$(command -v mosquitto || echo /usr/sbin/mosquitto)" "$RUNNER_TEMP/mosquitto"
+          echo "MOSQUITTO=$RUNNER_TEMP/mosquitto" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v7
         with:
@@ -87,3 +89,6 @@ jobs:
       - run: npm run test:e2e
         env:
           EDGE_HOST_BIN: ${{ github.workspace }}/onealarm-fw/host/build/edge_host
+      # 失敗したとき、カーネルが記録した AppArmor の拒否を表示する
+      - if: failure()
+        run: sudo dmesg | grep -iE 'apparmor|mosquitto' | tail -20 || true
