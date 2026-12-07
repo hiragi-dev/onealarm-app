@@ -1,0 +1,320 @@
+{
+  "cases": [
+    {
+      "name": "status: 接続中であることを返す",
+      "steps": [
+        { "send": { "type": "status" }, "expect": [{ "topic": "status", "payload": { "online": true } }] }
+      ]
+    },
+    {
+      "name": "list: アラームがなければ空の配列を返す",
+      "steps": [{ "send": { "type": "list" }, "expect": [{ "topic": "alarms", "payload": [] }] }]
+    },
+    {
+      "name": "list: 全件を時刻順に返す。NFCの2項目も含む",
+      "given": {
+        "alarms": [
+          { "id": "a2", "time": "08:15", "days_of_week": ["Sat", "Sun"], "is_enabled": false, "stop_method_id": null },
+          { "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": "sm-1" }
+        ]
+      },
+      "steps": [
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": "sm-1", "is_nfc_enabled": false, "is_nfc_verified": false },
+                { "id": "a2", "time": "08:15", "days_of_week": ["Sat", "Sun"], "is_enabled": false, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ringing_status: 鳴動していなければ空のIDとfalseを返す",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }]
+      },
+      "steps": [
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": [], "is_ringing": false } }]
+        }
+      ]
+    },
+    {
+      "name": "ringing_status: 鳴動中のアラームのIDを返す",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": ["a1"], "is_ringing": true } }]
+        }
+      ]
+    },
+    {
+      "name": "add: 返事はなく、機器が採番したIDで一覧に加わる",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }]
+      },
+      "steps": [
+        {
+          "send": { "type": "add", "time": "06:30", "days_of_week": ["Tue"], "is_enabled": true, "stop_method_id": "sm-1", "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "${added}", "time": "06:30", "days_of_week": ["Tue"], "is_enabled": true, "stop_method_id": "sm-1", "is_nfc_enabled": false, "is_nfc_verified": false },
+                { "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        },
+        {
+          "send": { "type": "delete", "id": "${added}" },
+          "expect": []
+        },
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "add: 曜日は送った順ではなく月曜から日曜の順で返す",
+      "steps": [
+        {
+          "send": { "type": "add", "time": "07:00", "days_of_week": ["Sun", "Wed", "Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "${added}", "time": "07:00", "days_of_week": ["Mon", "Wed", "Sun"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "add: 時が23、分が59を超える時刻は受け付けない",
+      "steps": [
+        {
+          "send": { "type": "add", "time": "24:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "add", "time": "07:60", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        { "send": { "type": "list" }, "expect": [{ "topic": "alarms", "payload": [] }] }
+      ]
+    },
+    {
+      "name": "edit: 返事はなく、全項目を置き換える",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": "sm-1" }]
+      },
+      "steps": [
+        {
+          "send": { "type": "edit", "id": "a1", "time": "09:45", "days_of_week": ["Fri"], "is_enabled": false, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "a1", "time": "09:45", "days_of_week": ["Fri"], "is_enabled": false, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "edit: 知らないIDなら、そのIDで新しく作る",
+      "steps": [
+        {
+          "send": { "type": "edit", "id": "x9", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "x9", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "delete: 知らないIDなら何も変わらない",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }]
+      },
+      "steps": [
+        { "send": { "type": "delete", "id": "x9" }, "expect": [] },
+        {
+          "send": { "type": "list" },
+          "expect": [
+            {
+              "topic": "alarms",
+              "payload": [
+                { "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false, "is_nfc_verified": false }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "不正な電文と知らないコマンドは無視する",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        { "send_raw": "not json", "expect": [] },
+        { "send_raw": "{\"no_type\":1}", "expect": [] },
+        { "send": { "type": "reboot" }, "expect": [] },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": ["a1"], "is_ringing": true } }]
+        }
+      ]
+    },
+    {
+      "name": "stop: 返事はなく、鳴動が止まる",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        { "send": { "type": "stop" }, "expect": [] },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": [], "is_ringing": false } }]
+        }
+      ]
+    },
+    {
+      "name": "stop: 鳴動していなくても返事はない",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }]
+      },
+      "steps": [{ "send": { "type": "stop" }, "expect": [] }]
+    },
+    {
+      "name": "pause: 返事はなく、鳴動状態の電文も変わらない",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        { "send": { "type": "pause", "duration_ms": 5000 }, "expect": [] },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": ["a1"], "is_ringing": true } }]
+        },
+        { "wait_ms": 6000 },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": ["a1"], "is_ringing": true } }]
+        }
+      ]
+    },
+    {
+      "name": "pause: 鳴動していなければ返事はない",
+      "steps": [
+        { "send": { "type": "pause", "duration_ms": 5000 }, "expect": [] },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": [], "is_ringing": false } }]
+        }
+      ]
+    },
+    {
+      "name": "鳴動中に別のアラームをadd、edit、deleteしても鳴動は止まらない",
+      "given": {
+        "alarms": [
+          { "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null },
+          { "id": "a2", "time": "08:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }
+        ],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        {
+          "send": { "type": "add", "time": "09:00", "days_of_week": ["Tue"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "edit", "id": "a2", "time": "08:30", "days_of_week": ["Wed"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        { "send": { "type": "delete", "id": "a2" }, "expect": [] },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": ["a1"], "is_ringing": true } }]
+        }
+      ]
+    },
+    {
+      "name": "鳴動中のアラーム自体をeditすると鳴動が止まる。known-issues.mdの4、アプリ側で防ぐ",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        {
+          "send": { "type": "edit", "id": "a1", "time": "07:05", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null, "is_nfc_enabled": false },
+          "expect": []
+        },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": [], "is_ringing": false } }]
+        }
+      ]
+    },
+    {
+      "name": "鳴動中のアラーム自体をdeleteすると鳴動が止まる。known-issues.mdの4、アプリ側で防ぐ",
+      "given": {
+        "alarms": [{ "id": "a1", "time": "07:00", "days_of_week": ["Mon"], "is_enabled": true, "stop_method_id": null }],
+        "ringing_ids": ["a1"]
+      },
+      "steps": [
+        { "send": { "type": "delete", "id": "a1" }, "expect": [] },
+        {
+          "send": { "type": "ringing_status" },
+          "expect": [{ "topic": "ringing_status", "payload": { "ringing_ids": [], "is_ringing": false } }]
+        }
+      ]
+    }
+  ]
+}

@@ -35,3 +35,22 @@ jobs:
       - run: npm ci
 
       - run: npm run test
+
+  # contract/edge-contract.json の共通テストケースを、実機のロジック（onealarm-fw の
+  # alarm_core.cpp）でも実行する。fake-edge.ts 側は上の npm run test が実行する。
+  # ケースだけを変えて実機と食い違う変更を、このリポジトリの時点で止める。
+  # onealarm-fw は公開リポジトリなのでトークンなしで取得できる
+  contract-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: hiragi-dev/onealarm-fw
+          path: onealarm-fw
+
+      # ArduinoJson は CMake が GitHub から取得する
+      - run: cmake -S onealarm-fw/test -B onealarm-fw/test/build
+      - run: cmake --build onealarm-fw/test/build -j --target contract_test
+      - run: ./onealarm-fw/test/build/contract_test contract/edge-contract.json

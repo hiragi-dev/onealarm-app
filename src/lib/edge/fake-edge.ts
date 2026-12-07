@@ -1,9 +1,8 @@
 import { Clock, Effect, Either, Queue, Ref, type Scope } from 'effect'
 
-import { sortAlarmsByTime, type Alarm, type RingingStatus } from '@/lib/alarm'
+import { ALL_DAYS, sortAlarmsByTime, type Alarm, type RingingStatus } from '@/lib/alarm'
 import { BrokerUnreachableError } from '@/lib/errors'
 import {
-  encodeAlarmsPayload,
   encodeStatusPayload,
   parseCommand,
   toAlarm,
@@ -30,12 +29,18 @@ import type { EdgeTransport, TransportEvent } from '@/lib/edge/transport'
  *
  * ## デバイスの振る舞いは実機（onealarm-fw）に合わせる
  *
+ * コマンドへの返事と電文の形は、contract/edge-contract.json の共通テストケースで
+ * 実機のロジック（onealarm-fw の alarm_core.cpp）と照合している（contract.test.ts）。
+ * 振る舞いを変えるときは、先に共通テストケースを直し、実機と同じ動作にする。
+ *
  * - add / edit / delete / pause / stop は何も返さない（ack も一覧も）
  * - list / ringing_status / status にだけ返事をする
  * - 鳴動中は鳴動状態を自発的に配信する（実機は 1 秒ごと。ここでは状態が変わった時）
  *   が、止まったときは配信しない
- * - pause を受けると「黙っている期限」を持ち、鳴動状態にその旨を載せて配信する。
- *   期限切れは時間の経過で起きるので、そのときは何も言わない（下の encodeRingingStatus）
+ * - pause を受けると「黙っている期限」を持つが、何も配信しない。鳴動状態の電文にも
+ *   黙っていることは載らない
+ * - 鳴動中のアラーム自体を edit / delete すると鳴動が止まる（onealarm-dev の
+ *   known-issues.md の 4。アプリ側で鳴動中の編集を防ぐ）
  * こちらも「実機より甘い fake」にならないよう、返さないものは返さない。
  */
 
@@ -91,28 +96,59 @@ export type FakeEdge = {
 
 const EMPTY_RINGING: RingingStatus = { isRinging: false, ringingIds: [] }
 
-/**
- * ringing_status の電文（MQTT API v2.1）。
- *
- * protocol.ts の encoder を使わず、実機の ArduinoJson と同じく生の JSON を組む。
- * デバイスはアプリが読む項目より多くを送ってよい側なので、書き手がアプリの Schema を
- * 共有していると「今のアプリが読める形」しか送れなくなり、項目を増やした実機を
- * アプリ側だけで追従する流れをテストできない。実機はアプリの型を知らないのだから、
- * fake もそれに倣って知らないままにしておく。
- *
- * 残りの時間は「問われた時点」で数え直す（実機の isMuted() と同じ）。期限切れは
- * 時間の経過で起きるのでデバイス側に知らせる契機が無く、アプリは定期問い合わせで気づく。
+/*
+ * 以下の電文の書き手は protocol.ts の encoder を使わず、実機の ArduinoJson と同じく
+ * 生の JSON を組む。デバイスはアプリが読む項目より多くを送ってよい側なので、書き手が
+ * アプリの Schema を共有していると「今のアプリが読める形」しか送れなくなり、項目を
+ * 増やした実機をアプリ側だけで追従する流れをテストできない。実機はアプリの型を
+ * 知らないのだから、fake もそれに倣って知らないままにしておく。
  */
-function encodeRingingStatus(ringing: RingingStatus, muteRemainingMs: number): string {
-  // 鳴っていないのに黙っている、という状態は意味を持たないので電文では落とす。
-  // 実機の表示も鳴動中にだけ PAUSED と出す（ringing && !isMuted()）
-  const remaining = ringing.isRinging ? muteRemainingMs : 0
+
+/** ringing_status の電文。実機の publishRingingStatus と同じ 2 項目 */
+function encodeRingingStatus(ringing: RingingStatus): string {
   return JSON.stringify({
     is_ringing: ringing.isRinging,
     ringing_ids: [...ringing.ringingIds],
-    is_muted: remaining > 0,
-    mute_remaining_ms: remaining,
   })
+}
+
+/**
+ * alarms の電文。実機の alarmToJson と同じく NFC の 2 項目も載せる。
+ * アプリは常に is_nfc_enabled: false を送り、verify_nfc も送らないので、どちらも false
+ */
+function encodeAlarms(alarms: readonly Alarm[]): string {
+  return JSON.stringify(
+    sortAlarmsByTime([...alarms]).map((a) => ({
+      id: a.id,
+      time: a.time,
+      days_of_week: [...a.daysOfWeek],
+      is_enabled: a.isEnabled,
+      stop_method_id: a.stopMethodId,
+      is_nfc_enabled: false,
+      is_nfc_verified: false,
+    })),
+  )
+}
+
+/**
+ * 実機と同じく、時が 23、分が 59 を超える時刻は受け付けない。
+ * 実機は "7:00" のような崩れた形も atoi で読むが、アプリは常に "HH:MM" で送るので
+ * ここでは "HH:MM" だけを受け付ける
+ */
+function isValidTime(time: string): boolean {
+  const m = /^(\d{2}):(\d{2})$/.exec(time)
+  return m !== null && Number(m[1]) <= 23 && Number(m[2]) <= 59
+}
+
+/** 実機は曜日を送られた順ではなく月曜から日曜の順に並べ直して持つ */
+function normalizeDays(alarm: Alarm): Alarm {
+  return { ...alarm, daysOfWeek: ALL_DAYS.filter((d) => alarm.daysOfWeek.includes(d)) }
+}
+
+/** 実機はアラームを置き換えたり消したりすると、そのアラームの鳴動状態も失う */
+function withoutRinging(ringing: RingingStatus, id: string): RingingStatus {
+  const ringingIds = ringing.ringingIds.filter((r) => r !== id)
+  return { isRinging: ringingIds.length > 0, ringingIds }
 }
 
 export function makeFakeEdge(
@@ -149,14 +185,12 @@ export function makeFakeEdge(
 
     const publishAlarms = Effect.gen(function* () {
       const state = yield* Ref.get(deviceState)
-      yield* deliverToApp(topics.alarms, encodeAlarmsPayload(sortAlarmsByTime([...state.alarms])))
+      yield* deliverToApp(topics.alarms, encodeAlarms(state.alarms))
     })
 
     const publishRinging = Effect.gen(function* () {
       const state = yield* Ref.get(deviceState)
-      const now = yield* Clock.currentTimeMillis
-      const remaining = state.mutedUntil === null ? 0 : Math.max(0, state.mutedUntil - now)
-      yield* deliverToApp(topics.ringingStatus, encodeRingingStatus(state.ringing, remaining))
+      yield* deliverToApp(topics.ringingStatus, encodeRingingStatus(state.ringing))
     })
 
     const nextAlarmId = Ref.updateAndGet(alarmSeq, (n) => n + 1).pipe(
@@ -177,21 +211,24 @@ export function makeFakeEdge(
             yield* deliverToApp(topics.status, encodeStatusPayload(true))
             return
           case 'add': {
+            if (!isValidTime(command.time)) return
             const id = yield* nextAlarmId
             yield* Ref.update(deviceState, (s) => ({
               ...s,
-              alarms: [...s.alarms, toAlarm({ id, ...command })],
+              alarms: [...s.alarms, normalizeDays(toAlarm({ id, ...command }))],
             }))
             return
           }
           case 'edit':
+            if (!isValidTime(command.time)) return
             yield* Ref.update(deviceState, (s) => {
-              const next = toAlarm(command)
+              const next = normalizeDays(toAlarm(command))
               const exists = s.alarms.some((a) => a.id === command.id)
               return {
                 ...s,
                 // 実機は未知の id なら新規作成する
                 alarms: exists ? s.alarms.map((a) => (a.id === command.id ? next : a)) : [...s.alarms, next],
+                ringing: withoutRinging(s.ringing, command.id),
               }
             })
             return
@@ -200,6 +237,7 @@ export function makeFakeEdge(
             yield* Ref.update(deviceState, (s) => ({
               ...s,
               alarms: s.alarms.filter((a) => a.id !== command.id),
+              ringing: withoutRinging(s.ringing, command.id),
             }))
             return
           case 'pause': {
@@ -212,8 +250,7 @@ export function makeFakeEdge(
               // 上書き。duration_ms が 0 以下なら黙るのをやめる
               mutedUntil: command.duration_ms > 0 ? now + command.duration_ms : null,
             })
-            // ack は返さない。ただし黙ったことは状態の変化なので、鳴動状態として配信する
-            yield* publishRinging
+            // 実機と同じく、ack も鳴動状態も返さない
             return
           }
           case 'stop':
