@@ -1,11 +1,15 @@
 """
 PWA 用のアイコンを assets/ の元画像から書き出す。
 
-元画像は Figma のファイル「OneAlarm アプリアイコン」から書き出した 1024x1024 の PNG で、2枚ある。
+元画像は Figma のファイル「OneAlarm アプリアイコン」から書き出した 1024x1024 の PNG で、3枚ある。
 - assets/icon.png: フレーム icon-1024。時計が一辺の82%を占める
 - assets/icon-maskable.png: フレーム icon-maskable-1024。maskable 用に時計を66%に縮めてある
+- assets/icon-transparent.png: フレーム icon-transparent-1024。背景が透明で、時計を大きく置いてある。
+  ブラウザのタブや、ページの中に出すアイコンに使う
 
-デザインを変えたら Figma で2枚を書き出して差し替え、次を実行して public/ を作り直す。
+ホーム画面のアイコンは白地のものを使う。iOS は透明な部分を黒で塗るため。
+
+デザインを変えたら Figma で3枚を書き出して差し替え、次を実行して public/ を作り直す。
 
     python3 scripts/generate-icons.py
 
@@ -51,7 +55,9 @@ TARGETS = [
     # iOS は自前で角を丸めるため、角丸なしの正方形を渡す
     ("apple-touch-icon-180x180.png", "icon.png", 180, 0),
     # ブラウザのタブに出すアイコン
-    ("favicon.png", "icon.png", 64, 0.22),
+    ("favicon.png", "icon-transparent.png", 64, 0),
+    # ページの中に出すアイコン。onealarm-doc の LP とドキュメントでも使う
+    ("icon-transparent-512x512.png", "icon-transparent.png", 512, 0),
 ]
 
 
@@ -61,8 +67,8 @@ def main() -> None:
         if source not in sources:
             sources[source] = Image.open(ASSETS / source).convert("RGBA")
         img = render(sources[source], size, corner)
-        # 角丸のないものは透明な部分がないため、RGB で保存して容量を抑える
-        if corner == 0:
+        # 透明な部分がなければ RGB で保存して容量を抑える
+        if img.getchannel("A").getextrema()[0] == 255:
             img = img.convert("RGB")
         img.save(OUT / name, optimize=True)
         print(f"generated public/{name}")
