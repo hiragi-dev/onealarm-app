@@ -118,8 +118,14 @@ export class Broker {
     this.proc = spawn(findMosquitto(), ['-c', this.conf, '-v'], {
       stdio: ['pipe', out, out],
     }) as unknown as ChildProcessWithoutNullStreams
-    await waitForPort(this.tcpPort, 5_000)
-    await waitForPort(this.wsPort, 5_000)
+    try {
+      await waitForPort(this.tcpPort, 5_000)
+      await waitForPort(this.wsPort, 5_000)
+    } catch (error) {
+      // 設定や環境の違いで起動に失敗したとき、理由は mosquitto のログにしか出ない
+      const log = fs.existsSync(this.log) ? fs.readFileSync(this.log, 'utf8') : '(ログなし)'
+      throw new Error(`mosquitto が待ち受けを始めない\n${log}`, { cause: error })
+    }
   }
 
   async stop(): Promise<void> {
