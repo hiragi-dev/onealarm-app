@@ -51,7 +51,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // 登録は SwStatus (useRegisterSW) 側で行うため自動注入は無効化する。
       injectRegister: null,
-      includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon-180x180.png'],
       manifest: {
         id: base,
         name: 'OneAlarm',
