@@ -69,6 +69,12 @@ jobs:
           path: onealarm-fw
 
       - run: sudo apt-get update && sudo apt-get install -y mosquitto libmosquitto-dev
+      # Ubuntu の mosquitto は AppArmor で読めるファイルが決められていて、テストが一時フォルダに
+      # 作る設定ファイルを読めない。CI の使い捨ての環境なので、mosquitto の制限だけを外す
+      - run: |
+          if [ -f /etc/apparmor.d/usr.sbin.mosquitto ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mosquitto
+          fi
 
       - uses: actions/setup-node@v7
         with:
